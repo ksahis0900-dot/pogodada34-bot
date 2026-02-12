@@ -1,32 +1,36 @@
 // Погода 34 — Netlify Serverless Telegram Bot (Webhook)
 // Полный перенос логики с Python (aiogram) на Node.js (native fetch)
+// С поддержкой фотографий городов!
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY;
 const TG_API = `https://api.telegram.org/bot${BOT_TOKEN}`;
 
+// URL сайта на Netlify (для доступа к фото)
+const SITE_URL = process.env.URL || "https://eloquent-torrone-03b482.netlify.app";
+
 // ========== ГОРОДА ==========
 const CITIES = {
-    "lat=48.708&lon=44.513": { name: "Волгоград", emoji: "🏙" },
-    "lat=48.818&lon=44.757": { name: "Волжский", emoji: "⚡️" },
-    "lat=50.083&lon=45.4": { name: "Камышин", emoji: "🍉" },
-    "lat=50.067&lon=43.233": { name: "Михайловка", emoji: "🚜" },
-    "lat=50.8&lon=42.0": { name: "Урюпинск", emoji: "🐐" },
-    "lat=49.773&lon=43.655": { name: "Фролово", emoji: "🛢" },
-    "lat=48.691&lon=43.526": { name: "Калач-на-Дону", emoji: "⚓️" },
-    "lat=47.583&lon=43.133": { name: "Котельниково", emoji: "🚂" },
-    "lat=50.315&lon=44.807": { name: "Котово", emoji: "🌲" },
-    "lat=48.608&lon=42.85": { name: "Суровикино", emoji: "🌾" },
-    "lat=48.712&lon=44.572": { name: "Краснослободск", emoji: "🚤" },
-    "lat=50.981&lon=44.767": { name: "Жирновск", emoji: "🛢" },
-    "lat=50.533&lon=42.667": { name: "Новоаннинский", emoji: "🌻" },
-    "lat=50.045&lon=46.883": { name: "Палласовка", emoji: "🐪" },
-    "lat=49.058&lon=44.829": { name: "Дубовка", emoji: "🌳" },
-    "lat=50.028&lon=45.46": { name: "Николаевск", emoji: "🍉" },
-    "lat=48.705&lon=45.202": { name: "Ленинск", emoji: "🍅" },
-    "lat=50.137&lon=45.211": { name: "Петров Вал", emoji: "🚂" },
-    "lat=49.583&lon=42.733": { name: "Серафимович", emoji: "⛪️" },
-    "lat=48.805&lon=44.476": { name: "Городище", emoji: "🛡" },
+    "lat=48.708&lon=44.513": { name: "Волгоград", emoji: "🏙", photo: "volgograd.jpg" },
+    "lat=48.818&lon=44.757": { name: "Волжский", emoji: "⚡️", photo: "volzhsky.jpg" },
+    "lat=50.083&lon=45.4": { name: "Камышин", emoji: "🍉", photo: "kamyshin.jpg" },
+    "lat=50.067&lon=43.233": { name: "Михайловка", emoji: "🚜", photo: "mikhaylovka.jpg" },
+    "lat=50.8&lon=42.0": { name: "Урюпинск", emoji: "🐐", photo: "uryupinsk.jpg" },
+    "lat=49.773&lon=43.655": { name: "Фролово", emoji: "🛢", photo: "frolovo.jpg" },
+    "lat=48.691&lon=43.526": { name: "Калач-на-Дону", emoji: "⚓️", photo: "kalach.jpg" },
+    "lat=47.583&lon=43.133": { name: "Котельниково", emoji: "🚂", photo: "kotelnikovo.jpg" },
+    "lat=50.315&lon=44.807": { name: "Котово", emoji: "🌲", photo: "kotovo.jpg" },
+    "lat=48.608&lon=42.85": { name: "Суровикино", emoji: "🌾", photo: "surovikino.jpg" },
+    "lat=48.712&lon=44.572": { name: "Краснослободск", emoji: "🚤", photo: "krasnoslobodsk.jpg" },
+    "lat=50.981&lon=44.767": { name: "Жирновск", emoji: "🛢", photo: "zhirnovsk.jpg" },
+    "lat=50.533&lon=42.667": { name: "Новоаннинский", emoji: "🌻", photo: "novoanninsky.jpg" },
+    "lat=50.045&lon=46.883": { name: "Палласовка", emoji: "🐪", photo: "pallasovka.jpg" },
+    "lat=49.058&lon=44.829": { name: "Дубовка", emoji: "🌳", photo: "dubovka.jpg" },
+    "lat=50.028&lon=45.46": { name: "Николаевск", emoji: "🍉", photo: "nikolaevsk.jpg" },
+    "lat=48.705&lon=45.202": { name: "Ленинск", emoji: "🍅", photo: "leninsk.jpg" },
+    "lat=50.137&lon=45.211": { name: "Петров Вал", emoji: "🚂", photo: "petrov_val.jpg" },
+    "lat=49.583&lon=42.733": { name: "Серафимович", emoji: "⛪️", photo: "serafimovich.jpg" },
+    "lat=48.805&lon=44.476": { name: "Городище", emoji: "🛡", photo: "volgograd.jpg" },
 };
 
 // ========== TELEGRAM API HELPERS ==========
@@ -48,13 +52,20 @@ async function sendMessage(chatId, text, replyMarkup) {
     });
 }
 
-async function editMessageText(chatId, messageId, text, replyMarkup) {
-    return tg("editMessageText", {
+async function sendPhoto(chatId, photoUrl, caption, replyMarkup) {
+    return tg("sendPhoto", {
         chat_id: chatId,
-        message_id: messageId,
-        text,
+        photo: photoUrl,
+        caption,
         parse_mode: "HTML",
         reply_markup: replyMarkup,
+    });
+}
+
+async function deleteMessage(chatId, messageId) {
+    return tg("deleteMessage", {
+        chat_id: chatId,
+        message_id: messageId,
     });
 }
 
@@ -172,18 +183,25 @@ function getBackKeyboard(key) {
     };
 }
 
-// ========== HANDLERS ==========
+// ========== HELPERS ==========
 function parseCoords(key) {
-    // key: "lat=48.708&lon=44.513"
     const parts = key.split("&");
     const lat = parts[0].replace("lat=", "");
     const lon = parts[1].replace("lon=", "");
     return { lat, lon };
 }
 
+function getPhotoUrl(key) {
+    const city = CITIES[key];
+    if (!city || !city.photo) return null;
+    return `${SITE_URL}/images/${city.photo}`;
+}
+
+// ========== HANDLERS ==========
 async function handleStart(chatId) {
     const txt = "🌤 <b>ПОГОДА 34</b>\nВолгоградская область\n\nВыберите город из списка ниже:";
-    await sendMessage(chatId, txt, getMainKeyboard());
+    const photoUrl = getPhotoUrl("lat=48.708&lon=44.513"); // Волгоград по умолчанию
+    await sendPhoto(chatId, photoUrl, txt, getMainKeyboard());
 }
 
 async function handleWeather(chatId, messageId, key, callbackId) {
@@ -193,7 +211,11 @@ async function handleWeather(chatId, messageId, key, callbackId) {
     const { lat, lon } = parseCoords(key);
     const data = await fetchWeather(lat, lon);
     const text = formatCurrent(data, city.name);
-    await editMessageText(chatId, messageId, text, getWeatherKeyboard(key));
+    const photoUrl = getPhotoUrl(key);
+
+    // Удаляем старое сообщение и отправляем новое с фото
+    await deleteMessage(chatId, messageId);
+    await sendPhoto(chatId, photoUrl, text, getWeatherKeyboard(key));
 }
 
 async function handleForecast(chatId, messageId, key, callbackId) {
@@ -203,13 +225,19 @@ async function handleForecast(chatId, messageId, key, callbackId) {
     const { lat, lon } = parseCoords(key);
     const data = await fetchForecast(lat, lon);
     const text = formatForecast(data, city.name);
-    await editMessageText(chatId, messageId, text, getBackKeyboard(key));
+    const photoUrl = getPhotoUrl(key);
+
+    await deleteMessage(chatId, messageId);
+    await sendPhoto(chatId, photoUrl, text, getBackKeyboard(key));
 }
 
 async function handleHome(chatId, messageId, callbackId) {
     await answerCallbackQuery(callbackId);
     const txt = "🌤 <b>ПОГОДА 34</b>\nВолгоградская область\n\nВыберите город из списка ниже:";
-    await editMessageText(chatId, messageId, txt, getMainKeyboard());
+    const photoUrl = getPhotoUrl("lat=48.708&lon=44.513");
+
+    await deleteMessage(chatId, messageId);
+    await sendPhoto(chatId, photoUrl, txt, getMainKeyboard());
 }
 
 // ========== NETLIFY HANDLER ==========
@@ -253,6 +281,6 @@ export const handler = async (event) => {
         return { statusCode: 200, body: "OK" };
     } catch (err) {
         console.error("Error processing update:", err);
-        return { statusCode: 200, body: "OK" }; // Always return 200 to Telegram
+        return { statusCode: 200, body: "OK" };
     }
 };
